@@ -1,13 +1,14 @@
 name: Sync Photolab
 
-# GitHub throttles/drops high-frequency `schedule` events (a `*/5` cron only
-# fired ~11 times in 19h). So we trigger HOURLY (reliably delivered) and loop
-# internally every 5 min. Public-repo Actions minutes are free, so a job that
-# runs ~55 min/hour costs nothing. workflow_dispatch stays for manual kicks.
+# Cadence is driven EXTERNALLY: cron-job.org calls the workflow_dispatch API
+# every 5 min, so each run is a single short sync that finishes green (no
+# long-running "In progress" job). The hourly `schedule` below is only a
+# safety net in case the external scheduler ever stops — GitHub's own cron is
+# too unreliable to be the primary trigger (a */5 cron fired ~11×/19h).
 on:
-  schedule:
-    - cron: '7 * * * *'   # offset off :00 to dodge top-of-hour peak-load drops
   workflow_dispatch:
+  schedule:
+    - cron: '23 * * * *'   # hourly fallback only; offset off :00 to dodge peak load
 
 concurrency:
   group: sync-photolab
@@ -16,7 +17,7 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 58
+    timeout-minutes: 5
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -26,23 +27,10 @@ jobs:
           python-version: "3.11"
       - name: Install Dependencies
         run: pip install -r requirements.txt
-      - name: Run sync loop (every 5 min for ~55 min)
+      - name: Run Sync
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           PHOTO_EMAIL: ${{ secrets.PHOTO_EMAIL }}
           PHOTO_PASSWORD: ${{ secrets.PHOTO_PASSWORD }}
-        run: |
-          # Stop starting new iterations after 55 min so the job finishes
-          # before the next hourly trigger (no overlap, no queue pile-up).
-          deadline=$(( SECONDS + 55*60 ))
-          i=0
-          while [ "$SECONDS" -lt "$deadline" ]; do
-            i=$(( i + 1 ))
-            echo "::group::sync iteration $i (t=${SECONDS}s)"
-            # Don't let one bad iteration kill the whole hour's coverage.
-            python -m sync_photolab.main || echo "iteration $i failed, continuing"
-            echo "::endgroup::"
-            sleep 300
-          done
-          echo "Loop finished after $i iterations."
+        run: python -m sync_photolab.main
