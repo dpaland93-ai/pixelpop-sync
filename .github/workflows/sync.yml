@@ -1,14 +1,19 @@
 name: Sync Photolab
 
-# Cadence is driven EXTERNALLY: cron-job.org calls the workflow_dispatch API
-# every 5 min, so each run is a single short sync that finishes green (no
-# long-running "In progress" job). The hourly `schedule` below is only a
-# safety net in case the external scheduler ever stops — GitHub's own cron is
-# too unreliable to be the primary trigger (a */5 cron fired ~11×/19h).
+# Cadence is self-driven: every run syncs, then dispatches the next run so a
+# new one starts ~5 min after this one started. No outside scheduler needed
+# (cron-job.org stopped on 2026-09-07 and the Netlify trigger was never
+# deployed). The hourly `schedule` below restarts the loop if it ever breaks;
+# GitHub's own cron is too unreliable to be the primary trigger.
+# The repo is public, so the minutes spent waiting are free.
 on:
   workflow_dispatch:
   schedule:
     - cron: '23 * * * *'   # hourly fallback only; offset off :00 to dodge peak load
+
+permissions:
+  actions: write
+  contents: read
 
 concurrency:
   group: sync-photolab
@@ -17,8 +22,10 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
+      - name: Mark start
+        run: echo "RUN_START=$(date +%s)" >> "$GITHUB_ENV"
       - name: Checkout
         uses: actions/checkout@v4
       - name: Setup Python
@@ -34,3 +41,22 @@ jobs:
           PHOTO_EMAIL: ${{ secrets.PHOTO_EMAIL }}
           PHOTO_PASSWORD: ${{ secrets.PHOTO_PASSWORD }}
         run: python -m sync_photolab.main
+      # Runs even if the sync failed, so one bad run never breaks the loop
+      # (the failed run still shows red).
+      - name: Queue next run
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          elapsed=$(( $(date +%s) - RUN_START ))
+          wait=$(( 285 - elapsed ))
+          if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
+          # A run already waiting (e.g. the hourly fallback) will carry the
+          # loop on; dispatching another would start a second loop.
+          queued=$(gh run list -R "$GITHUB_REPOSITORY" -w sync.yml -L 20 --json status \
+            -q '[.[] | select(.status=="queued" or .status=="pending" or .status=="waiting" or .status=="requested")] | length')
+          if [ "$queued" -gt 0 ]; then
+            echo "Next run already queued; not dispatching."
+            exit 0
+          fi
+          gh workflow run sync.yml -R "$GITHUB_REPOSITORY" --ref main
