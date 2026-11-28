@@ -1,6 +1,6 @@
 import time
 from datetime import datetime
-from typing import List
+from typing import List, Tuple
 from zoneinfo import ZoneInfo
 
 import requests
@@ -26,32 +26,29 @@ class PhotolabClient:
         page = 1
 
         while True:
-            rows = self._fetch_page(from_date, to_date, page)
-            print(f"Page {page}: {len(rows)} rows")
+            rows, total_pages = self._fetch_page(from_date, to_date, page)
+            print(f"Page {page}/{total_pages}: {len(rows)} rows")
 
             if not rows:
                 break
 
             all_rows.extend(rows)
 
-            if len(rows) < config.PAGE_SIZE:
+            if page >= total_pages:
                 break
 
             page += 1
 
         return all_rows
 
-    def _fetch_page(self, from_date: datetime, to_date: datetime, page: int) -> List[dict]:
+    def _fetch_page(self, from_date: datetime, to_date: datetime, page: int) -> Tuple[List[dict], int]:
         params = {
             "fromDate": from_date.astimezone(WIB).strftime("%Y-%m-%d"),
             "toDate": to_date.astimezone(WIB).strftime("%Y-%m-%d"),
             "startTime": "00:00",
             "endTime": "23:59",
-            "status": "",
-            "kioskId": "",
             "pageSize": config.PAGE_SIZE,
             "pageNumber": page,
-            "firstLoad": "false",
         }
 
         last_error = None
@@ -70,7 +67,12 @@ class PhotolabClient:
                     )
 
                 response.raise_for_status()
-                return response.json()["data"]["data"]
+                body = response.json()
+                # V2 returns the rows directly under "data" and the paging
+                # info under "meta" (v1 nested them as data.data).
+                rows = body["data"] or []
+                total_pages = int(body.get("meta", {}).get("totalPages") or 1)
+                return rows, total_pages
 
             except AuthExpiredError:
                 raise

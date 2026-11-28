@@ -9,9 +9,12 @@ SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 PHOTO_EMAIL = os.getenv("PHOTO_EMAIL")
 PHOTO_PASSWORD = os.getenv("PHOTO_PASSWORD")
 
-PHOTOLAB_AUTH_URL = "https://api.photolabtech.com/auth"
-PHOTOLAB_BASE_URL = "https://api.photolabtech.com/kiosk/transactions"
-PAGE_SIZE = 1000
+# Dashboard v1 (api.photolabtech.com) was shut down on 2026-11-25 and now
+# answers every call with HTTP 410. These are the Dashboard V2 endpoints.
+PHOTOLAB_AUTH_URL = "https://apiv2.photolabtech.com/api/v1/auth/login"
+PHOTOLAB_BASE_URL = "https://apiv2.photolabtech.com/api/v1/transactions"
+# V2 caps pageSize at 100 (larger values are silently clamped).
+PAGE_SIZE = 100
 
 # How far back to re-fetch every run, to catch status transitions
 # (pending -> settlement) on transactions created before the watermark.

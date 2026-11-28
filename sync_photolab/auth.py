@@ -10,7 +10,7 @@ class LoginError(Exception):
 def login(email: str, password: str) -> str:
     """Log in to Photolab and return a fresh bearer token.
 
-    Mirrors the dashboard's own login call (POST /auth), so the token
+    Mirrors Dashboard V2's own login call (POST /api/v1/auth/login), so the token
     we get back is the same kind the dashboard uses, with the same expiry.
     """
     response = requests.post(
